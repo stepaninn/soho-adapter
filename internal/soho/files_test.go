@@ -69,6 +69,46 @@ func TestDownloadAttachment(t *testing.T) {
 	}
 }
 
+func TestDownloadWebP(t *testing.T) {
+	const signature = "RIFF\x12\x00\x00\x00WEBPVP8 \x06\x00\x00\x00"
+	for _, tt := range []struct {
+		name, host, metadata, header string
+		wantError                    string
+	}{
+		{name: "WebP", host: "files.test", metadata: "image/webp", header: "image/webp"},
+		{name: "SOHO WebP labeled JPEG", host: sohoSelectelHost, metadata: "image/jpeg", header: "image/jpeg"},
+		{name: "wrong header from another host", host: "files.test", metadata: "image/webp", header: "image/jpeg", wantError: "attachment Content-Type differs from signature"},
+		{name: "wrong metadata from another host", host: "files.test", metadata: "image/jpeg", header: "image/webp", wantError: "attachment metadata MIME differs from signature"},
+		{name: "SOHO WebP labeled PNG", host: sohoSelectelHost, metadata: "image/png", header: "image/png", wantError: "attachment Content-Type differs from signature"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := testDownloader(t, func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{tt.header}}, ContentLength: int64(len(signature)), Body: io.NopCloser(strings.NewReader(signature))}, nil
+			})
+			d.hosts[sohoSelectelHost] = true
+			attachment := Attachment{
+				MaterialReference: MaterialReference{URL: "https://" + tt.host + "/photo", Purpose: "file"},
+				Name:              "photo.jpg",
+				MIMEType:          tt.metadata,
+			}
+			result, err := d.DownloadAttachment(context.Background(), attachment, filepath.Join(t.TempDir(), "private"))
+			if tt.wantError != "" {
+				if err == nil || err.Error() != tt.wantError {
+					t.Fatalf("want %q, got %v", tt.wantError, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := os.ReadFile(result.Path)
+			if err != nil || string(body) != signature || result.MIMEType != "image/webp" || filepath.Ext(result.Path) != ".webp" {
+				t.Fatalf("expected unchanged WebP bytes saved as .webp, got %q (%s), %v", result.Path, result.MIMEType, err)
+			}
+		})
+	}
+}
+
 func TestDownloadAttachmentFailures(t *testing.T) {
 	for _, tt := range []struct {
 		name, url, filename, metadataMIME, contentType, purpose string

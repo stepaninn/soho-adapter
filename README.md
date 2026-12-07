@@ -106,7 +106,7 @@ go run . --chat-number 1 --out downloads/review
 go run . --chat-id 'GRAPHQL_ID' --out downloads/review --fetch-links
 ```
 
-Команда скачает PDF/PNG/JPEG с подтверждённых хостов и получит
+Команда скачает PDF/PNG/JPEG/WebP с подтверждённых хостов и получит
 HTML/текст по исходным публичным HTTPS-ссылкам. Дополнительные хосты файловых вложений можно указать флагом
 `--allow-file-host 'host1,host2'` или через `SOHO_RESOURCE_HOSTS`.
 Для экспорта без скачивания есть `--metadata-only`.

@@ -136,7 +136,7 @@ func TestMCPWorkflow(t *testing.T) {
 }
 
 func TestMCPMaterialContent(t *testing.T) {
-	for _, mime := range []string{"image/png", "application/pdf"} {
+	for _, mime := range []string{"image/png", "image/webp", "application/pdf"} {
 		path := filepath.Join(t.TempDir(), "file")
 		if err := os.WriteFile(path, []byte("synthetic bytes"), 0600); err != nil {
 			t.Fatal(err)
@@ -149,8 +149,8 @@ func TestMCPMaterialContent(t *testing.T) {
 		if !strings.Contains(content[0].(*mcp.TextContent).Text, "source-message") || !strings.Contains(content[0].(*mcp.TextContent).Text, "teacher") {
 			t.Fatal("binary material source missing from text fallback")
 		}
-		if mime == "image/png" {
-			if image, ok := content[1].(*mcp.ImageContent); !ok || len(image.Data) == 0 {
+		if strings.HasPrefix(mime, "image/") {
+			if image, ok := content[1].(*mcp.ImageContent); !ok || len(image.Data) == 0 || image.MIMEType != mime {
 				t.Fatal("image bytes missing")
 			}
 		} else {

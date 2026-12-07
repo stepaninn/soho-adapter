@@ -93,7 +93,7 @@ type materialResult struct {
 func materialResponse(id string, result soho.DownloadResult) (*mcp.CallToolResult, any, error) {
 	output := materialResult{DownloadResult: result}
 	content := make([]mcp.Content, 1, 2)
-	if result.MIMEType == "image/png" || result.MIMEType == "image/jpeg" || result.MIMEType == "application/pdf" {
+	if result.MIMEType == "image/png" || result.MIMEType == "image/jpeg" || result.MIMEType == "image/webp" || result.MIMEType == "application/pdf" {
 		file, err := os.Open(result.Path)
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot open downloaded material")

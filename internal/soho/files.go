@@ -27,6 +27,8 @@ type DownloadOptions struct {
 	Timeout      time.Duration
 }
 
+const sohoSelectelHost = "0511e607-0c12-4306-b663-167f2a1c7f7d.selstorage.ru"
+
 type Downloader struct {
 	client   *http.Client
 	hosts    map[string]bool
@@ -275,6 +277,8 @@ func (d *Downloader) downloadResource(ctx context.Context, attachment Attachment
 	if strings.HasPrefix(actual, "text/plain;") {
 		actual = "text/plain"
 	}
+	// SOHO's Selectel storage can return WebP bytes with JPEG metadata and headers.
+	jpegLabelForWebP := actual == "image/webp" && attachment.Purpose == "file" && strings.EqualFold(req.URL.Hostname(), sohoSelectelHost)
 	declared := response.Header.Get("Content-Type")
 	if declared != "" {
 		mediaType, parameters, err := mime.ParseMediaType(declared)
@@ -284,14 +288,14 @@ func (d *Downloader) downloadResource(ctx context.Context, attachment Attachment
 				return fail("unsupported linked page charset")
 			}
 		}
-		if err != nil || (mediaType != "application/octet-stream" && mediaType != actual) {
+		if err != nil || (mediaType != "application/octet-stream" && mediaType != actual && !(jpegLabelForWebP && mediaType == "image/jpeg")) {
 			return fail("attachment Content-Type differs from signature")
 		}
 	}
-	if attachment.MIMEType != "" && attachment.MIMEType != actual {
+	if attachment.MIMEType != "" && attachment.MIMEType != actual && !(jpegLabelForWebP && attachment.MIMEType == "image/jpeg") {
 		return fail("attachment metadata MIME differs from signature")
 	}
-	extension := map[string]string{"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "text/html": ".html.txt", "text/plain": ".txt"}[actual]
+	extension := map[string]string{"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "text/html": ".html.txt", "text/plain": ".txt"}[actual]
 	if allowHTML && (actual == "text/html" || actual == "text/plain") {
 		source, err := root.ReadFile(temporary)
 		if err != nil {
@@ -346,10 +350,10 @@ func (d *Downloader) downloadResource(ctx context.Context, attachment Attachment
 }
 
 func supportedMIME(value string) bool {
-	return value == "application/pdf" || value == "image/png" || value == "image/jpeg"
+	return value == "application/pdf" || value == "image/png" || value == "image/jpeg" || value == "image/webp"
 }
 
 // Подтверждённые файловые хосты SOHO для обычного скачивания
 func DefaultResourceHosts() []string {
-	return []string{"app-uploads-prod.storage.yandexcloud.net", "0511e607-0c12-4306-b663-167f2a1c7f7d.selstorage.ru"}
+	return []string{"app-uploads-prod.storage.yandexcloud.net", sohoSelectelHost}
 }
