@@ -30,7 +30,7 @@ func UserPaths() (Paths, error) {
 		codexHome = filepath.Join(home, ".codex")
 	}
 	directory := filepath.Join(os.Getenv("LOCALAPPDATA"), "SOHO Review")
-	return Paths{Directory: directory, Skill: filepath.Join(home, ".agents", "skills", "soho-homework-review", "SKILL.md"),
+	return Paths{Directory: directory, Skill: filepath.Join(home, ".agents", "skills", "soho-homework-review", skillFilename),
 		Config: filepath.Join(codexHome, "config.toml"), Materials: filepath.Join(directory, "materials")}, nil
 }
 
@@ -39,7 +39,13 @@ type Credentials struct {
 	Password string
 }
 
-func Install(bundle string, paths Paths, credentials Credentials) error {
+type InstallOptions struct {
+	Credentials
+	ImportSkill bool
+}
+
+func Install(bundle string, paths Paths, options InstallOptions) error {
+	credentials := options.Credentials
 	if credentials.Login == "" != (credentials.Password == "") || strings.ContainsAny(credentials.Login+credentials.Password, "\r\n\x00") {
 		return fmt.Errorf("Заполните логин и пароль вместе, без переводов строк")
 	}
@@ -52,13 +58,13 @@ func Install(bundle string, paths Paths, credentials Credentials) error {
 		return err
 	}
 	// Проверяем комплект до изменения файлов пользователя
-	payload := map[string][]byte{}
-	for _, name := range []string{"soho-adapter.exe", "soho-mcp-check.exe", "SOHO-Setup.exe"} {
-		body, err := os.ReadFile(filepath.Join(bundle, name))
-		if err != nil || len(body) < 2 || !bytes.HasPrefix(body, []byte("MZ")) {
-			return fmt.Errorf("Комплект неполный: распакуйте весь архив и запустите SOHO-Setup.exe")
-		}
-		payload[name] = body
+	payload, err := readBundlePrograms(bundle)
+	if err != nil {
+		return err
+	}
+	skill, err := skillForInstall(bundle, paths.Skill, options.ImportSkill)
+	if err != nil {
+		return err
 	}
 	envFile := filepath.Join(paths.Directory, ".env")
 	if credentials.Login == "" {
@@ -71,8 +77,8 @@ func Install(bundle string, paths Paths, credentials Credentials) error {
 			return fmt.Errorf("Не удалось защитить каталог установки или материалов")
 		}
 	}
-	for name, body := range payload {
-		if err := replaceFile(filepath.Join(paths.Directory, name), body); err != nil {
+	for _, name := range bundlePrograms {
+		if err := replaceFile(filepath.Join(paths.Directory, name), payload[name]); err != nil {
 			return fmt.Errorf("Не удалось обновить программу: закройте ChatGPT и повторите установку")
 		}
 	}
@@ -90,12 +96,10 @@ func Install(bundle string, paths Paths, credentials Credentials) error {
 			return fmt.Errorf("Не удалось сохранить настройки доступа")
 		}
 	}
-	if _, err := os.Lstat(paths.Skill); errors.Is(err, os.ErrNotExist) {
-		if err := replaceFile(paths.Skill, reviewskill.Content); err != nil {
+	if skill != nil {
+		if err := replaceFile(paths.Skill, skill); err != nil {
 			return fmt.Errorf("Не удалось установить навык")
 		}
-	} else if err != nil {
-		return fmt.Errorf("Не удалось проверить существующий навык")
 	} else {
 		// Пользовательская методика сохраняется и не заменяется шаблоном
 		if err := backup(paths.Skill); err != nil {
@@ -109,6 +113,31 @@ func Install(bundle string, paths Paths, credentials Credentials) error {
 		return fmt.Errorf("Не удалось сохранить подключение MCP")
 	}
 	return nil
+}
+
+// A nil skill preserves the currently installed rules during a regular update.
+func skillForInstall(bundle, installedPath string, importSkill bool) ([]byte, error) {
+	_, err := os.Lstat(installedPath)
+	if err == nil && !importSkill {
+		return nil, nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("Не удалось проверить существующий навык")
+	}
+	skill, err := os.ReadFile(filepath.Join(bundle, skillFilename))
+	if errors.Is(err, os.ErrNotExist) {
+		if importSkill {
+			return nil, fmt.Errorf("Положите SKILL.md рядом с SOHO-Setup.exe и повторите импорт")
+		}
+		return reviewskill.Content, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("Не удалось прочитать SKILL.md из архива")
+	}
+	if len(bytes.TrimSpace(skill)) == 0 {
+		return nil, fmt.Errorf("SKILL.md из архива пуст")
+	}
+	return skill, nil
 }
 
 func updateCredentials(previous []byte, credentials Credentials) []byte {

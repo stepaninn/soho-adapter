@@ -55,7 +55,7 @@ function Add-Shortcut([string]$Name, [string]$Target, [string]$Arguments = '', [
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'SOHO — настройка проверки работ'
-$form.ClientSize = New-Object System.Drawing.Size(620, 475)
+$form.ClientSize = New-Object System.Drawing.Size(620, 545)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
@@ -84,32 +84,42 @@ $password.SetBounds(170, 142, 420, 28)
 $form.Controls.Add($password)
 
 $hint = New-Object System.Windows.Forms.Label
-$hint.Text = "При обновлении оставьте оба поля пустыми, чтобы сохранить доступ.`r`nВаш SKILL.md сохраняется при обновлении программы."
+$hint.Text = "При обновлении оставьте оба поля пустыми, чтобы сохранить доступ.`r`nОбычное обновление сохраняет текущие правила."
 $hint.SetBounds(20, 184, 580, 50)
 $form.Controls.Add($hint)
 
+$importSkill = New-Object System.Windows.Forms.CheckBox
+$importSkill.Text = 'Заменить текущие правила файлом SKILL.md из комплекта'
+$importSkill.SetBounds(20, 230, 580, 28)
+$form.Controls.Add($importSkill)
+
 $install = New-Object System.Windows.Forms.Button
 $install.Text = 'Установить / обновить'
-$install.SetBounds(20, 245, 280, 40)
+$install.SetBounds(20, 270, 280, 40)
 $form.Controls.Add($install)
 $check = New-Object System.Windows.Forms.Button
 $check.Text = 'Проверить подключение'
-$check.SetBounds(320, 245, 280, 40)
+$check.SetBounds(320, 270, 280, 40)
 $form.Controls.Add($check)
 $edit = New-Object System.Windows.Forms.Button
 $edit.Text = 'Изменить правила проверки'
-$edit.SetBounds(20, 298, 280, 40)
+$edit.SetBounds(20, 323, 280, 40)
 $form.Controls.Add($edit)
 $materials = New-Object System.Windows.Forms.Button
 $materials.Text = 'Открыть материалы'
-$materials.SetBounds(320, 298, 280, 40)
+$materials.SetBounds(320, 323, 280, 40)
 $form.Controls.Add($materials)
+
+$export = New-Object System.Windows.Forms.Button
+$export.Text = 'Сохранить ZIP с текущими правилами'
+$export.SetBounds(20, 376, 580, 40)
+$form.Controls.Add($export)
 
 $status = New-Object System.Windows.Forms.Label
 $status.Text = 'Готово к настройке'
-$status.SetBounds(20, 355, 580, 105)
+$status.SetBounds(20, 435, 580, 95)
 $form.Controls.Add($status)
-$controls = @($install, $check, $edit, $materials, $login, $password)
+$controls = @($install, $check, $edit, $materials, $export, $importSkill, $login, $password)
 
 function Invoke-Action([scriptblock]$Action) {
     $script:busy = $true
@@ -127,11 +137,12 @@ function Invoke-Action([scriptblock]$Action) {
 
 $install.Add_Click({ Invoke-Action {
     $status.Text = 'Установка и настройка подключения...'
-    $request = @{ Login = $login.Text; Password = $password.Text } | ConvertTo-Json -Compress
+    $request = @{ Login = $login.Text; Password = $password.Text; ImportSkill = $importSkill.Checked } | ConvertTo-Json -Compress
     try { $result = Invoke-Backend '--install' $request } finally {
         $password.Clear()
         $request = $null
     }
+    $importSkill.Checked = $false
     $paths = $result.Paths
     try {
         Add-Shortcut 'Правила проверки SOHO' (Join-Path $env:SystemRoot 'System32\notepad.exe') ('"' + $paths.Skill + '"') -Directory ([Environment]::GetFolderPath('DesktopDirectory'))
@@ -148,6 +159,22 @@ $check.Add_Click({ Invoke-Action {
     $status.Text = 'Проверка входа и инструментов MCP, подождите...'
     [void](Invoke-Backend '--check')
     $status.Text = "Вход и MCP работают. Данные SOHO не изменены.`r`nЧтение ссылок и качество проверки испытайте в ChatGPT.`r`nДля каждого ученика начинайте новый диалог."
+} })
+
+$export.Add_Click({ Invoke-Action {
+    $dialog = New-Object System.Windows.Forms.SaveFileDialog
+    try {
+        $dialog.Title = 'Сохранить комплект SOHO Review'
+        $dialog.Filter = 'ZIP (*.zip)|*.zip'
+        $dialog.DefaultExt = 'zip'
+        $dialog.FileName = 'SOHO Review.zip'
+        if ($dialog.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return }
+        $request = @{ Destination = $dialog.FileName } | ConvertTo-Json -Compress
+        [void](Invoke-Backend '--export' $request)
+        $status.Text = 'ZIP с текущими правилами сохранён. Распакуйте его на другом ПК и запустите SOHO-Setup.exe.'
+    } finally {
+        $dialog.Dispose()
+    }
 } })
 
 $edit.Add_Click({ Invoke-Action {

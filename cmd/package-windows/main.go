@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/zip"
 	"crypto/sha256"
 	"flag"
 	"fmt"
@@ -9,6 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/stepaninn/soho-adapter/internal/desktopsetup"
+	reviewskill "github.com/stepaninn/soho-adapter/skills/soho-homework-review"
 )
 
 func main() {
@@ -24,10 +26,6 @@ func run() error {
 	flag.Parse()
 	if flag.NArg() != 0 || (*arch != "amd64" && *arch != "arm64") {
 		return fmt.Errorf("выберите amd64 или arm64")
-	}
-	guide, err := os.ReadFile("docs/windows-first-run.txt")
-	if err != nil {
-		return fmt.Errorf("запускайте сборку из корня репозитория")
 	}
 	temporary, err := os.MkdirTemp("", "soho-windows-build-")
 	if err != nil {
@@ -53,38 +51,7 @@ func run() error {
 		return err
 	}
 	archivePath := filepath.Join(*out, "soho-windows-"+*arch+".zip")
-	file, err := os.CreateTemp(*out, ".soho-archive-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	writer := zip.NewWriter(file)
-	for _, name := range []string{"soho-adapter.exe", "soho-mcp-check.exe", "SOHO-Setup.exe", "Первый запуск.txt"} {
-		var body []byte
-		if name == "Первый запуск.txt" {
-			body = append([]byte{0xef, 0xbb, 0xbf}, guide...)
-		} else {
-			body, err = os.ReadFile(filepath.Join(temporary, name))
-			if err != nil {
-				return err
-			}
-		}
-		entry, err := writer.CreateHeader(&zip.FileHeader{Name: "SOHO Review/" + name, Method: zip.Deflate})
-		if err != nil {
-			return err
-		}
-		if _, err := entry.Write(body); err != nil {
-			return err
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), archivePath); err != nil {
+	if err := desktopsetup.WriteBundle(archivePath, temporary, reviewskill.Content); err != nil {
 		return err
 	}
 	archive, err := os.Open(archivePath)

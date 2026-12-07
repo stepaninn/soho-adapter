@@ -69,7 +69,7 @@ func installerFixture(t *testing.T) (string, Paths) {
 
 func TestInstallPreservesUserFiles(t *testing.T) {
 	bundle, paths := installerFixture(t)
-	if err := Install(bundle, paths, Credentials{Login: "test-login", Password: ` test"$password' `}); err != nil {
+	if err := Install(bundle, paths, InstallOptions{Credentials: Credentials{Login: "test-login", Password: ` test"$password' `}}); err != nil {
 		t.Fatal(err)
 	}
 	customSkill := []byte("Мои требования к проверке\n")
@@ -82,7 +82,7 @@ func TestInstallPreservesUserFiles(t *testing.T) {
 	if err := os.WriteFile(envFile, originalEnv, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Install(bundle, paths, Credentials{}); err != nil {
+	if err := Install(bundle, paths, InstallOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	gotSkill, _ := os.ReadFile(paths.Skill)
@@ -91,7 +91,7 @@ func TestInstallPreservesUserFiles(t *testing.T) {
 	if !bytes.Equal(gotSkill, customSkill) || !bytes.Equal(gotEnv, originalEnv) || len(backups) != 1 {
 		t.Fatal("user skill or credentials overwritten, or backup missing")
 	}
-	if err := Install(bundle, paths, Credentials{Login: "new-login", Password: "new-password"}); err != nil {
+	if err := Install(bundle, paths, InstallOptions{Credentials: Credentials{Login: "new-login", Password: "new-password"}}); err != nil {
 		t.Fatal(err)
 	}
 	gotEnv, _ = os.ReadFile(envFile)
@@ -101,10 +101,11 @@ func TestInstallPreservesUserFiles(t *testing.T) {
 }
 
 func TestInstallPreflight(t *testing.T) {
-	for _, mode := range []string{"credentials", "empty credentials", "missing password", "missing payload", "config"} {
+	for _, mode := range []string{"credentials", "empty credentials", "missing password", "missing payload", "config", "missing import"} {
 		t.Run(mode, func(t *testing.T) {
 			bundle, paths := installerFixture(t)
 			credentials := Credentials{Login: "test-login", Password: "sensitive-value"}
+			importSkill := false
 			switch mode {
 			case "credentials":
 				credentials.Login += "\nBAD=value"
@@ -117,8 +118,10 @@ func TestInstallPreflight(t *testing.T) {
 			case "config":
 				os.MkdirAll(filepath.Dir(paths.Config), 0700)
 				os.WriteFile(paths.Config, []byte("broken = ["), 0600)
+			case "missing import":
+				importSkill = true
 			}
-			err := Install(bundle, paths, credentials)
+			err := Install(bundle, paths, InstallOptions{Credentials: credentials, ImportSkill: importSkill})
 			if err == nil || strings.Contains(err.Error(), "sensitive-value") {
 				t.Fatal("invalid install accepted or secret exposed")
 			}
